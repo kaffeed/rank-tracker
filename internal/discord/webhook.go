@@ -152,36 +152,28 @@ func (c *Client) buildMembersTextMessage(eligible []rules.EligibilityResult) str
 	memberText := "**Eligible Members for Rank-Up:**\n\n"
 
 	for i, result := range eligible {
-		memberText += fmt.Sprintf("%d. **%s** (%s → %s)\n",
+		line := fmt.Sprintf("%d. **%s** (%s → %s)",
 			i+1,
 			result.Member.Player.DisplayName,
 			result.CurrentRank,
 			result.NextRank,
 		)
 
-		// Add experience info
-		memberText += fmt.Sprintf("   • %s XP total\n", formatExperience(result.Member.Player.Exp))
-
-		// Add activity info if available
-		if expGained, ok := result.ActivityData["exp_gained"].(int64); ok && expGained > 0 {
-			memberText += fmt.Sprintf("   • %s XP gained recently\n", formatExperience(expGained))
-		}
-
 		// Add tenure info if available
 		if tenureInfo, ok := result.ActivityData["tenure_info"].(map[string]interface{}); ok {
 			if daysInClan, ok := tenureInfo["days_in_clan"].(int); ok {
-				memberText += fmt.Sprintf("   • %d days in clan\n", daysInClan)
+				line += fmt.Sprintf(" | %dd clan", daysInClan)
 			}
 		}
 
 		// Add rank change info if available
 		if rankChangeInfo, ok := result.ActivityData["rank_change_info"].(map[string]interface{}); ok {
 			if daysSince, ok := rankChangeInfo["days_since_change"].(int); ok {
-				memberText += fmt.Sprintf("   • %d days since last rank change\n", daysSince)
+				line += fmt.Sprintf(" | %dd since promo", daysSince)
 			}
 		}
 
-		memberText += "\n"
+		memberText += line + "\n"
 	}
 
 	return memberText
