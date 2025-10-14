@@ -18,8 +18,8 @@
 go.work
 
 # Built binary
-rank-tracker
-rank-tracker.exe
+rankforge
+rankforge.exe
 
 # Output directory with generated reports
 output/

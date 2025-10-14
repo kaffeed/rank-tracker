@@ -2,7 +2,7 @@
 # Simple cross-platform build automation
 
 # Variables
-BINARY_NAME=rank-tracker
+BINARY_NAME=rankforge
 GO=go
 GOFLAGS=
 OUTPUT_DIR=.
