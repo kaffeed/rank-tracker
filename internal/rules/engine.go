@@ -3,20 +3,21 @@ package rules
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/kaffeed/rank-tracker/internal/api"
-	"github.com/kaffeed/rank-tracker/internal/config"
+	"github.com/kaffeed/rankforge/internal/api"
+	"github.com/kaffeed/rankforge/internal/config"
 )
 
 type EligibilityResult struct {
-	Member        api.Membership
-	Eligible      bool
-	CurrentRank   string
-	NextRank      string
-	Reasons       []string
-	ActivityData  map[string]interface{}
+	Member       api.Membership
+	Eligible     bool
+	CurrentRank  string
+	NextRank     string
+	Reasons      []string
+	ActivityData map[string]any
 }
 
 type Engine struct {
@@ -34,9 +35,15 @@ func NewEngine(cfg *config.Config, client *api.Client) *Engine {
 func (e *Engine) EvaluateEligibility(members []api.Membership) ([]EligibilityResult, error) {
 	var results []EligibilityResult
 
+	// Determine the period to use based on the longest rankup cooldown needed
+	// Since we're checking "since last rankup", we need to use a period that covers that time
+	// For simplicity, we'll use "month" as it's a common period
+	// TODO: Make this configurable or calculate based on max cooldown in criteria
+	period := "month"
+
 	// Fetch bulk gains data for all members at once to avoid rate limiting
 	groupID := e.config.GroupID
-	groupGains, err := e.apiClient.GetGroupGains(groupID, e.config.PromotionRules.ActivityPeriod)
+	groupGains, err := e.apiClient.GetGroupGains(groupID, period)
 	if err != nil {
 		log.Printf("Warning: Could not fetch group gains: %v", err)
 		// Continue with empty gains data - members will be marked as inactive
@@ -54,20 +61,20 @@ func (e *Engine) EvaluateEligibility(members []api.Membership) ([]EligibilityRes
 	log.Printf("Fetched gains data for %d members from group API", len(gainsLookup))
 
 	for _, member := range members {
-		result := e.evaluateMember(member, gainsLookup)
+		result := e.evaluateMember(member, gainsLookup, period)
 		results = append(results, result)
 	}
 
 	return results, nil
 }
 
-func (e *Engine) evaluateMember(member api.Membership, gainsLookup map[string]*api.GroupGainEntry) EligibilityResult {
+func (e *Engine) evaluateMember(member api.Membership, gainsLookup map[string]*api.GroupGainEntry, period string) EligibilityResult {
 	result := EligibilityResult{
 		Member:       member,
 		Eligible:     true,
 		CurrentRank:  member.Role,
 		Reasons:      []string{},
-		ActivityData: make(map[string]interface{}),
+		ActivityData: make(map[string]any),
 	}
 
 	// Check if role is excluded
@@ -93,38 +100,25 @@ func (e *Engine) evaluateMember(member api.Membership, gainsLookup map[string]*a
 	}
 	result.NextRank = nextRank
 
-	// Check clan tenure - must be in clan longer than activity period
-	tenureResult := e.checkClanTenure(member)
-	result.ActivityData["tenure_info"] = tenureResult
+	// Get promotion criteria for the target rank
+	criteria := e.config.GetCriteriaForRank(nextRank)
 
-	if !tenureResult["meets_tenure_requirement"].(bool) {
+	// Check time since last rankup
+	timeSinceRankupResult := e.checkTimeSinceLastRankup(member, criteria)
+	result.ActivityData["time_since_rankup"] = timeSinceRankupResult
+
+	if !timeSinceRankupResult["meets_cooldown"].(bool) {
 		result.Eligible = false
 		result.Reasons = append(result.Reasons,
-			fmt.Sprintf("Only %d days in clan, need at least %d days for %s activity period",
-				tenureResult["days_in_clan"].(int),
-				tenureResult["required_days"].(int),
-				e.config.PromotionRules.ActivityPeriod))
+			fmt.Sprintf("Only %d days since last rank change, need %d days",
+				timeSinceRankupResult["days_since_rankup"].(int),
+				criteria.MinDaysSinceLastRankup))
 		return result
 	}
 
-	// Check rank change history - enforce cooldown period if enabled
-	if e.config.IsRankChangeCooldownEnabled() {
-		rankChangeResult := e.checkRankChangeHistory(member)
-		result.ActivityData["rank_change_info"] = rankChangeResult
-
-		if !rankChangeResult["eligible_for_change"].(bool) {
-			result.Eligible = false
-			result.Reasons = append(result.Reasons,
-				fmt.Sprintf("Last rank change was %d days ago, need %d day cooldown",
-					rankChangeResult["days_since_change"].(int),
-					rankChangeResult["required_cooldown"].(int)))
-			return result
-		}
-	}
-
-	// Check recent activity - core promotion criterion
-	activityResult := e.checkRecentActivity(member, gainsLookup)
-	// Merge activity data with existing tenure info
+	// Check activity since last rankup (XP and bosses)
+	activityResult := e.checkActivitySinceLastRankup(member, gainsLookup, criteria, period)
+	// Merge activity data
 	for key, value := range activityResult {
 		result.ActivityData[key] = value
 	}
@@ -134,19 +128,51 @@ func (e *Engine) evaluateMember(member api.Membership, gainsLookup map[string]*a
 		if err, hasErr := activityResult["error"]; hasErr && err != nil {
 			result.Reasons = append(result.Reasons, fmt.Sprintf("Could not verify activity: %s", err))
 		} else {
-			result.Reasons = append(result.Reasons, fmt.Sprintf("No activity detected in the last %s", e.config.PromotionRules.ActivityPeriod))
+			// Build detailed reason based on criteria
+			if criteria.ActivityLogic == "AND" {
+				result.Reasons = append(result.Reasons,
+					fmt.Sprintf("Need %d XP AND %d boss kills (gained %d XP, %d bosses)",
+						criteria.MinXPSinceLastRankup,
+						criteria.MinBossesKilledSinceLastRankup,
+						activityResult["xp_gained"].(int64),
+						activityResult["bosses_killed"].(int)))
+			} else {
+				result.Reasons = append(result.Reasons,
+					fmt.Sprintf("Need %d XP OR %d boss kills (gained %d XP, %d bosses)",
+						criteria.MinXPSinceLastRankup,
+						criteria.MinBossesKilledSinceLastRankup,
+						activityResult["xp_gained"].(int64),
+						activityResult["bosses_killed"].(int)))
+			}
 		}
 	}
 
 	return result
 }
 
+func (e *Engine) checkTimeSinceLastRankup(member api.Membership, criteria config.PromotionCriteria) map[string]any {
+	result := map[string]any{
+		"last_rankup":       member.UpdatedAt,
+		"days_since_rankup": 0,
+		"required_days":     criteria.MinDaysSinceLastRankup,
+		"meets_cooldown":    false,
+	}
 
-func (e *Engine) checkRecentActivity(member api.Membership, gainsLookup map[string]*api.GroupGainEntry) map[string]interface{} {
-	result := map[string]interface{}{
-		"exp_gained":   int64(0),
-		"has_activity": false,
-		"error":       nil,
+	daysSince := int(time.Since(member.UpdatedAt).Hours() / 24)
+	result["days_since_rankup"] = daysSince
+	result["meets_cooldown"] = daysSince >= criteria.MinDaysSinceLastRankup
+
+	return result
+}
+
+func (e *Engine) checkActivitySinceLastRankup(member api.Membership, gainsLookup map[string]*api.GroupGainEntry, criteria config.PromotionCriteria, period string) map[string]any {
+	result := map[string]any{
+		"xp_gained":     int64(0),
+		"bosses_killed": 0,
+		"meets_xp":      false,
+		"meets_bosses":  false,
+		"has_activity":  false,
+		"error":         nil,
 	}
 
 	// Look up gains data from bulk response
@@ -158,64 +184,41 @@ func (e *Engine) checkRecentActivity(member api.Membership, gainsLookup map[stri
 		return result
 	}
 
-	// Check if player has any experience gained (indicating activity)
-	expGained := gainEntry.Data.Gained
-	result["exp_gained"] = expGained
-	// Any experience gain indicates activity
-	result["has_activity"] = expGained > 0
+	// Get XP gained
+	xpGained := gainEntry.Data.Gained
+	result["xp_gained"] = xpGained
 
-	return result
-}
-
-func (e *Engine) checkClanTenure(member api.Membership) map[string]interface{} {
-	result := map[string]interface{}{
-		"days_in_clan":              0,
-		"required_days":             0,
-		"meets_tenure_requirement": false,
+	// Get boss kills - fetch individual player gains if boss tracking is required
+	bossesKilled := 0
+	if criteria.MinBossesKilledSinceLastRankup > 0 {
+		// Only fetch boss data if it's actually required by the criteria
+		playerGains, err := e.apiClient.GetPlayerGains(member.Player.Username, period)
+		if err != nil {
+			log.Printf("Warning: Could not fetch boss data for %s: %v", member.Player.Username, err)
+			// Continue without boss data - will fail boss requirement if AND logic
+		} else {
+			bossesKilled = api.GetTotalBossKills(playerGains)
+		}
 	}
+	result["bosses_killed"] = bossesKilled
 
-	daysInClan := int(time.Since(member.CreatedAt).Hours() / 24)
-	requiredDays := int(e.config.GetActivityPeriod().Hours() / 24)
+	// Check if criteria are met
+	meetsXP := xpGained >= criteria.MinXPSinceLastRankup
+	meetsBosses := bossesKilled >= criteria.MinBossesKilledSinceLastRankup
 
-	result["days_in_clan"] = daysInClan
-	result["required_days"] = requiredDays
-	result["meets_tenure_requirement"] = daysInClan >= requiredDays
+	result["meets_xp"] = meetsXP
+	result["meets_bosses"] = meetsBosses
 
-	return result
-}
-
-func (e *Engine) checkRankChangeHistory(member api.Membership) map[string]interface{} {
-	result := map[string]interface{}{
-		"last_rank_change":      nil,
-		"days_since_change":     0,
-		"required_cooldown":     0,
-		"eligible_for_change":   false,
-		"history_available":     true,
+	// Apply activity logic
+	if criteria.ActivityLogic == "AND" {
+		result["has_activity"] = meetsXP && meetsBosses
+	} else { // "OR"
+		result["has_activity"] = meetsXP || meetsBosses
 	}
-
-	requiredCooldown := e.config.GetRankChangeCooldownDays()
-	result["required_cooldown"] = requiredCooldown
-
-	// Use membership.UpdatedAt as proxy for last rank change
-	// This field gets updated whenever roles are changed in WiseOldMan
-	lastChange := member.UpdatedAt
-	result["last_rank_change"] = lastChange
-
-	daysSince := int(time.Since(lastChange).Hours() / 24)
-	result["days_since_change"] = daysSince
-	result["eligible_for_change"] = daysSince >= requiredCooldown
 
 	return result
 }
 
 func (e *Engine) GetEligibleMembers(results []EligibilityResult) []EligibilityResult {
-	var eligible []EligibilityResult
-
-	for _, result := range results {
-		if result.Eligible {
-			eligible = append(eligible, result)
-		}
-	}
-
-	return eligible
+	return slices.DeleteFunc(results, func(r EligibilityResult) bool { return !r.Eligible })
 }

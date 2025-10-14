@@ -46,22 +46,22 @@ type Membership struct {
 }
 
 type Player struct {
-	ID             int       `json:"id"`
-	Username       string    `json:"username"`
-	DisplayName    string    `json:"displayName"`
-	Type           string    `json:"type"`
-	Build          string    `json:"build"`
-	Country        *string   `json:"country"`
-	Status         string    `json:"status"`
-	Patron         bool      `json:"patron"`
-	Exp            int64     `json:"exp"`
-	EHP            float64   `json:"ehp"`
-	EHB            float64   `json:"ehb"`
-	TTM            float64   `json:"ttm"`
-	TT200M         float64   `json:"tt200m"`
-	RegisteredAt   time.Time `json:"registeredAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
-	LastChangedAt  time.Time `json:"lastChangedAt"`
+	ID             int        `json:"id"`
+	Username       string     `json:"username"`
+	DisplayName    string     `json:"displayName"`
+	Type           string     `json:"type"`
+	Build          string     `json:"build"`
+	Country        *string    `json:"country"`
+	Status         string     `json:"status"`
+	Patron         bool       `json:"patron"`
+	Exp            int64      `json:"exp"`
+	EHP            float64    `json:"ehp"`
+	EHB            float64    `json:"ehb"`
+	TTM            float64    `json:"ttm"`
+	TT200M         float64    `json:"tt200m"`
+	RegisteredAt   time.Time  `json:"registeredAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
+	LastChangedAt  time.Time  `json:"lastChangedAt"`
 	LastImportedAt *time.Time `json:"lastImportedAt"`
 }
 
@@ -72,17 +72,17 @@ type PlayerGains struct {
 }
 
 type GainsData struct {
-	Skills   map[string]SkillGains `json:"skills"`
-	Bosses   map[string]BossGains  `json:"bosses"`
+	Skills   map[string]SkillGains    `json:"skills"`
+	Bosses   map[string]BossGains     `json:"bosses"`
 	Computed map[string]ComputedGains `json:"computed"`
 }
 
 type SkillGains struct {
-	Metric     string      `json:"metric"`
-	Experience GainMetric  `json:"experience"`
-	EHP        GainMetric  `json:"ehp"`
-	Rank       GainMetric  `json:"rank"`
-	Level      GainMetric  `json:"level"`
+	Metric     string     `json:"metric"`
+	Experience GainMetric `json:"experience"`
+	EHP        GainMetric `json:"ehp"`
+	Rank       GainMetric `json:"rank"`
+	Level      GainMetric `json:"level"`
 }
 
 type BossGains struct {
@@ -105,8 +105,8 @@ type GainMetric struct {
 }
 
 type GroupGainEntry struct {
-	Player    Player    `json:"player"`
-	Data      struct {
+	Player Player `json:"player"`
+	Data   struct {
 		Gained int64 `json:"gained"`
 		Start  int64 `json:"start"`
 		End    int64 `json:"end"`
@@ -179,4 +179,18 @@ func (c *Client) GetGroupGains(groupID int, period string) ([]GroupGainEntry, er
 	}
 
 	return gains, nil
+}
+
+// GetTotalBossKills calculates total boss kills from PlayerGains
+func GetTotalBossKills(gains *PlayerGains) int {
+	if gains == nil {
+		return 0
+	}
+
+	totalKills := 0
+	for _, bossGains := range gains.Data.Bosses {
+		totalKills += int(bossGains.Kills.Gained)
+	}
+
+	return totalKills
 }

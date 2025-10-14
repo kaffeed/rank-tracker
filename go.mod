@@ -1,4 +1,4 @@
-module github.com/kaffeed/rank-tracker
+module github.com/kaffeed/rankforge
 
 go 1.21
 

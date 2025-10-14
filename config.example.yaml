@@ -1,0 +1,87 @@
+# WiseOldMan Rank-Up Tracker Configuration
+# Example configuration file demonstrating the new rank system
+
+# WiseOldMan group ID (find this in your group URL: wiseoldman.net/groups/[GROUP_ID])
+group_id: 139
+
+# Discord webhook URL for notifications
+discord_webhook: "https://discord.com/api/webhooks/YOUR_WEBHOOK_URL"
+
+# Rank definitions with predecessor-based hierarchy
+ranks:
+  # Entry-level rank (no predecessors)
+  member:
+    predecessors: []
+
+  # First promotion from member
+  member+:
+    predecessors: [member]
+    promotion_criteria:
+      min_days_since_last_rankup: 7
+      min_xp_since_last_rankup: 500000
+      min_bosses_killed_since_last_rankup: 0
+      activity_logic: "OR"
+
+  # Recruit rank
+  recruit:
+    predecessors: [member+]
+    promotion_criteria:
+      min_days_since_last_rankup: 14
+      min_xp_since_last_rankup: 2000000
+      min_bosses_killed_since_last_rankup: 10
+      activity_logic: "AND"  # Must meet BOTH XP and boss requirements
+
+  # Corporal (uses default criteria)
+  corporal:
+    predecessors: [recruit]
+
+  # Sergeant
+  sergeant:
+    predecessors: [corporal]
+    promotion_criteria:
+      min_days_since_last_rankup: 30
+      min_xp_since_last_rankup: 5000000
+      min_bosses_killed_since_last_rankup: 25
+      activity_logic: "OR"
+
+  # Lieutenant
+  lieutenant:
+    predecessors: [sergeant]
+
+  # Captain
+  captain:
+    predecessors: [lieutenant]
+    promotion_criteria:
+      min_days_since_last_rankup: 60
+      min_xp_since_last_rankup: 10000000
+      min_bosses_killed_since_last_rankup: 50
+      activity_logic: "AND"
+
+  # General (highest promotable rank in this example)
+  general:
+    predecessors: [captain]
+
+  # Admin (can only be set manually, not promoted to)
+  admin:
+    predecessors: [general]
+
+  # Leader (excluded from promotions)
+  leader:
+    predecessors: [admin]
+
+# Global promotion rules
+promotion_rules:
+  # Roles that cannot be promoted (typically leadership roles)
+  exclude_roles:
+    - leader
+    - administrator
+
+  # Maximum rank that can be promoted to automatically
+  max_rank: "general"
+
+  # Default criteria applied to all ranks unless overridden
+  default_criteria:
+    min_days_since_last_rankup: 30
+    min_xp_since_last_rankup: 1000000
+    min_bosses_killed_since_last_rankup: 0
+    activity_logic: "OR"  # Either XP or boss kills satisfies requirement

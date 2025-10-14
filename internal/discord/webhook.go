@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kaffeed/rank-tracker/internal/rules"
+	"github.com/kaffeed/rankforge/internal/rules"
 )
 
 type WebhookMessage struct {
@@ -87,46 +87,40 @@ func (c *Client) buildSummaryEmbed(groupName string, eligible []rules.Eligibilit
 
 	// Calculate statistics
 	var totalExp, totalRecentGains int64
-	var totalTenureDays int
-	var membersWithRankChangeInfo int
-	var totalDaysSinceChange int
+	var totalBossKills int
+	var membersWithRankupInfo int
+	var totalDaysSinceRankup int
 
 	for _, result := range eligible {
 		totalExp += result.Member.Player.Exp
-		if expGained, ok := result.ActivityData["exp_gained"].(int64); ok {
+		if expGained, ok := result.ActivityData["xp_gained"].(int64); ok {
 			totalRecentGains += expGained
 		}
-		if tenureInfo, ok := result.ActivityData["tenure_info"].(map[string]interface{}); ok {
-			if daysInClan, ok := tenureInfo["days_in_clan"].(int); ok {
-				totalTenureDays += daysInClan
-			}
+		if bossesKilled, ok := result.ActivityData["bosses_killed"].(int); ok {
+			totalBossKills += bossesKilled
 		}
-		if rankChangeInfo, ok := result.ActivityData["rank_change_info"].(map[string]interface{}); ok {
-			if daysSince, ok := rankChangeInfo["days_since_change"].(int); ok {
-				totalDaysSinceChange += daysSince
-				membersWithRankChangeInfo++
+		if timeSinceRankup, ok := result.ActivityData["time_since_rankup"].(map[string]interface{}); ok {
+			if daysSince, ok := timeSinceRankup["days_since_rankup"].(int); ok {
+				totalDaysSinceRankup += daysSince
+				membersWithRankupInfo++
 			}
 		}
 	}
 
-	avgTenure := 0
-	avgDaysSinceChange := 0
-	if len(eligible) > 0 {
-		avgTenure = totalTenureDays / len(eligible)
-		if membersWithRankChangeInfo > 0 {
-			avgDaysSinceChange = totalDaysSinceChange / membersWithRankChangeInfo
-		}
+	avgDaysSinceRankup := 0
+	if membersWithRankupInfo > 0 {
+		avgDaysSinceRankup = totalDaysSinceRankup / membersWithRankupInfo
 	}
 
 	statisticsValue := fmt.Sprintf(
-		"Total XP: %s\nTotal recent gains: %s\nAverage tenure: %d days",
+		"Total XP: %s\nRecent gains: %s\nBoss kills: %d",
 		formatExperience(totalExp),
 		formatExperience(totalRecentGains),
-		avgTenure,
+		totalBossKills,
 	)
 
-	if avgDaysSinceChange > 0 {
-		statisticsValue += fmt.Sprintf("\nAvg days since promotion: %d", avgDaysSinceChange)
+	if avgDaysSinceRankup > 0 {
+		statisticsValue += fmt.Sprintf("\nAvg days since rankup: %d", avgDaysSinceRankup)
 	}
 
 	return Embed{
@@ -159,18 +153,21 @@ func (c *Client) buildMembersTextMessage(eligible []rules.EligibilityResult) str
 			result.NextRank,
 		)
 
-		// Add tenure info if available
-		if tenureInfo, ok := result.ActivityData["tenure_info"].(map[string]interface{}); ok {
-			if daysInClan, ok := tenureInfo["days_in_clan"].(int); ok {
-				line += fmt.Sprintf(" | %dd clan", daysInClan)
+		// Add time since last rankup if available
+		if timeSinceRankup, ok := result.ActivityData["time_since_rankup"].(map[string]interface{}); ok {
+			if daysSince, ok := timeSinceRankup["days_since_rankup"].(int); ok {
+				line += fmt.Sprintf(" | %dd since promo", daysSince)
 			}
 		}
 
-		// Add rank change info if available
-		if rankChangeInfo, ok := result.ActivityData["rank_change_info"].(map[string]interface{}); ok {
-			if daysSince, ok := rankChangeInfo["days_since_change"].(int); ok {
-				line += fmt.Sprintf(" | %dd since promo", daysSince)
-			}
+		// Add XP gained if available
+		if xpGained, ok := result.ActivityData["xp_gained"].(int64); ok && xpGained > 0 {
+			line += fmt.Sprintf(" | %s XP", formatExperience(xpGained))
+		}
+
+		// Add boss kills if available and > 0
+		if bossesKilled, ok := result.ActivityData["bosses_killed"].(int); ok && bossesKilled > 0 {
+			line += fmt.Sprintf(" | %d bosses", bossesKilled)
 		}
 
 		memberText += line + "\n"

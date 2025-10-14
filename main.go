@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/kaffeed/rank-tracker/internal/api"
-	"github.com/kaffeed/rank-tracker/internal/config"
-	"github.com/kaffeed/rank-tracker/internal/discord"
-	"github.com/kaffeed/rank-tracker/internal/rules"
+	"github.com/kaffeed/rankforge/internal/api"
+	"github.com/kaffeed/rankforge/internal/config"
+	"github.com/kaffeed/rankforge/internal/discord"
+	"github.com/kaffeed/rankforge/internal/rules"
 )
 
 func main() {
@@ -100,16 +100,16 @@ func generateOutputFiles(outputDir string, group *api.GroupDetails, allResults [
 	log.Printf("Eligible members written to: %s", eligibleFile)
 
 	// Generate full report file
-	fullReport := map[string]interface{}{
-		"group": map[string]interface{}{
+	fullReport := map[string]any{
+		"group": map[string]any{
 			"id":           group.ID,
 			"name":         group.Name,
 			"member_count": group.MemberCount,
 		},
-		"timestamp":     time.Now(),
-		"total_members": len(allResults),
+		"timestamp":      time.Now(),
+		"total_members":  len(allResults),
 		"eligible_count": len(eligible),
-		"all_results":   allResults,
+		"all_results":    allResults,
 	}
 
 	reportFile := filepath.Join(outputDir, fmt.Sprintf("full_report_%s.json", timestamp))
@@ -159,18 +159,19 @@ func writeSummaryFile(filename string, group *api.GroupDetails, allResults []rul
 		fmt.Fprintf(file, "-----------------\n")
 		for i, result := range eligible {
 			fmt.Fprintf(file, "%d. %s (%s → %s)\n", i+1, result.Member.Player.DisplayName, result.CurrentRank, result.NextRank)
-			fmt.Fprintf(file, "   Experience: %d\n", result.Member.Player.Exp)
-			if expGained, ok := result.ActivityData["exp_gained"].(int64); ok {
+			fmt.Fprintf(file, "   Total Experience: %d\n", result.Member.Player.Exp)
+
+			if expGained, ok := result.ActivityData["xp_gained"].(int64); ok {
 				fmt.Fprintf(file, "   Recent XP gained: %d\n", expGained)
 			}
-			if tenureInfo, ok := result.ActivityData["tenure_info"].(map[string]interface{}); ok {
-				if daysInClan, ok := tenureInfo["days_in_clan"].(int); ok {
-					fmt.Fprintf(file, "   Days in clan: %d\n", daysInClan)
-				}
+
+			if bossesKilled, ok := result.ActivityData["bosses_killed"].(int); ok && bossesKilled > 0 {
+				fmt.Fprintf(file, "   Boss kills: %d\n", bossesKilled)
 			}
-			if rankChangeInfo, ok := result.ActivityData["rank_change_info"].(map[string]interface{}); ok {
-				if daysSince, ok := rankChangeInfo["days_since_change"].(int); ok {
-					fmt.Fprintf(file, "   Days since last rank change: %d\n", daysSince)
+
+			if timeSinceRankup, ok := result.ActivityData["time_since_rankup"].(map[string]interface{}); ok {
+				if daysSince, ok := timeSinceRankup["days_since_rankup"].(int); ok {
+					fmt.Fprintf(file, "   Days since last rankup: %d\n", daysSince)
 				}
 			}
 			fmt.Fprintf(file, "\n")
